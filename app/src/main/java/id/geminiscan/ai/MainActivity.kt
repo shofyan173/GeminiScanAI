@@ -130,10 +130,12 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val provider = if (position == 1) "openai" else "gemini"
                 prefs().edit().putString("provider", provider).apply()
-                val list = if (provider == "openai") openAiModels else models
-                modelSpinner.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list.map { it.first })
-                val saved = prefs().getString(if (provider == "openai") "openai_model" else "model", list.first().second)
-                modelSpinner.setSelection(list.indexOfFirst { it.second == saved }.coerceAtLeast(0))
+                if (::modelSpinner.isInitialized) {
+                    val list = if (provider == "openai") openAiModels else models
+                    modelSpinner.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list.map { it.first })
+                    val saved = prefs().getString(if (provider == "openai") "openai_model" else "model", list.first().second)
+                    modelSpinner.setSelection(list.indexOfFirst { it.second == saved }.coerceAtLeast(0))
+                }
             }
         }
         content.addView(TextView(this).apply { text = "Pilih AI"; textSize = 13f; setPadding(0, 8, 0, 2) })
