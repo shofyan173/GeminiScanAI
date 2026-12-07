@@ -17,6 +17,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
+import io.noties.markwon.Markwon
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -29,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private var imageBytes: ByteArray? = null
     private lateinit var status: TextView
     private lateinit var answer: TextView
+    private lateinit var markdown: Markwon
     private lateinit var question: EditText
     private lateinit var modelSpinner: Spinner
     private lateinit var imagePreview: ImageView
@@ -61,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildUi() {
+        markdown = Markwon.create(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 18, 22, 18)
@@ -109,7 +112,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(status)
         answer = TextView(this).apply {
             text = "Jawaban akan muncul di sini."
-            textSize = 16f; setTextColor(0xFF25212B.toInt()); setPadding(14, 14, 14, 14)
+            textSize = 16f; setTextColor(0xFF25212B.toInt()); setPadding(16, 16, 16, 16)
+            setLineSpacing(7f, 1.12f)
             setBackgroundColor(0xFFFFFFFF.toInt())
         }
         content.addView(answer, matchWrap())
@@ -209,7 +213,7 @@ class MainActivity : AppCompatActivity() {
         answer.text = "Sedang menganalisis gambar..."
         executor.execute {
             try {
-                val prompt = """Kamu adalah tutor pendidikan yang teliti. Baca soal dari gambar, termasuk teks, angka, tabel, dan diagram. Jawab dalam Bahasa Indonesia. Cakup semua mata pelajaran seperti matematika, sains, sejarah, geografi, bahasa, dan lainnya. Berikan: (1) soal yang terbaca, (2) jawaban akhir yang jelas, (3) penjelasan langkah demi langkah atau alasan faktual, (4) rumus/perhitungan bila relevan. Jika gambar tidak jelas atau informasi soal terpotong, jelaskan bagian yang perlu dikirim ulang dan jangan mengarang. Pertanyaan tambahan pengguna: $extra"""
+                val prompt = """Kamu adalah tutor pendidikan yang teliti. Baca soal dari gambar, termasuk teks, angka, tabel, dan diagram. Jawab dalam Bahasa Indonesia dengan format Markdown yang rapi dan mudah dibaca. Gunakan judul pendek dengan **tebal**, paragraf singkat, daftar bernomor untuk langkah pengerjaan, dan pisahkan jawaban akhir pada bagian tersendiri. Jangan menulis seluruh jawaban dalam satu paragraf. Hindari tabel kecuali benar-benar diperlukan. Jangan gunakan blok LaTeX atau simbol Markdown yang tidak perlu. Untuk matematika, tulis rumus dalam teks biasa yang jelas, misalnya x = (10 + 2) / 3. Jangan mengulang soal terlalu panjang. Susunan jawaban: **Soal yang terbaca**, **Jawaban**, **Pembahasan langkah demi langkah**, dan **Kesimpulan** bila sesuai. Jika gambar tidak jelas atau informasi soal terpotong, jelaskan bagian yang perlu dikirim ulang dan jangan mengarang. Pertanyaan tambahan pengguna: $extra"""
                 val parts = JSONArray()
                     .put(JSONObject().put("text", prompt))
                     .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))))
@@ -227,12 +231,14 @@ class MainActivity : AppCompatActivity() {
                 if (code !in 200..299) throw Exception("HTTP $code: ${extractError(raw)}")
                 val json = JSONObject(raw)
                 val text = json.optJSONArray("candidates")?.optJSONObject(0)
-                    ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
+                    ?.optJSONObject("content")?.optJSONArray("parts")?.let { parts ->
+                        (0 until parts.length()).mapNotNull { i -> parts.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() } }.joinToString("\n\n")
+                    }?.takeIf { it.isNotBlank() }
                     ?: "Gemini tidak mengembalikan jawaban teks."
-                runOnUiThread { answer.text = text; status.text = "Selesai. Model: ${models[modelSpinner.selectedItemPosition].first}" }
+                runOnUiThread { markdown.setMarkdown(answer, text); status.text = "Selesai. Model: ${models[modelSpinner.selectedItemPosition].first}" }
                 conn.disconnect()
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Terjadi kesalahan"; answer.text = e.message ?: "Permintaan gagal." }
+                runOnUiThread { status.text = "Terjadi kesalahan"; markdown.setMarkdown(answer, "**Terjadi kesalahan**\n\n${e.message ?: "Permintaan gagal."}") }
             }
         }
     }
