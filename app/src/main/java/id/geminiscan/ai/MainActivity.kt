@@ -13,8 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
 import io.noties.markwon.Markwon
@@ -33,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var markdown: Markwon
     private lateinit var question: EditText
     private lateinit var modelSpinner: Spinner
+    private lateinit var providerSpinner: Spinner
     private lateinit var imagePreview: ImageView
     private val models = listOf(
         "Gemini 3.5 Flash (dialihkan Google)" to "gemini-3.5-flash",
@@ -50,12 +49,16 @@ class MainActivity : AppCompatActivity() {
         else setStatus("Foto tidak diambil.")
     }
 
-    private fun prefs() = EncryptedSharedPreferences.create(
-        this, "secure_settings",
-        MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    // Penyimpanan biasa sesuai permintaan pengguna; tanpa enkripsi.
+    private fun prefs() = getSharedPreferences("ai_settings", MODE_PRIVATE)
+    private val openAiModels = listOf(
+        "GPT-4.1 mini" to "gpt-4.1-mini",
+        "GPT-4.1" to "gpt-4.1",
+        "GPT-4o mini" to "gpt-4o-mini"
     )
+    private fun activeProvider() = prefs().getString("provider", "gemini") ?: "gemini"
+    private fun activeModels() = if (activeProvider() == "openai") openAiModels else models
+    private fun selectedModel() = activeModels().getOrNull(modelSpinner.selectedItemPosition)?.second ?: activeModels().first().second
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,10 +101,34 @@ class MainActivity : AppCompatActivity() {
             minLines = 2; gravity = Gravity.TOP; setPadding(12, 12, 12, 12)
         }
         content.addView(question, matchWrap().apply { topMargin = 12 })
+        providerSpinner = Spinner(this)
+        providerSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Gemini", "OpenAI (ChatGPT)"))
+        providerSpinner.setSelection(if (activeProvider() == "openai") 1 else 0)
+        providerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val provider = if (position == 1) "openai" else "gemini"
+                prefs().edit().putString("provider", provider).apply()
+                val list = if (provider == "openai") openAiModels else models
+                modelSpinner.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list.map { it.first })
+                val saved = prefs().getString(if (provider == "openai") "openai_model" else "model", list.first().second)
+                modelSpinner.setSelection(list.indexOfFirst { it.second == saved }.coerceAtLeast(0))
+            }
+        }
+        content.addView(TextView(this).apply { text = "Pilih AI"; textSize = 13f; setPadding(0, 8, 0, 2) })
+        content.addView(providerSpinner, matchWrap())
         modelSpinner = Spinner(this)
-        modelSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, models.map { it.first })
-        val savedModel = prefs().getString("model", models[0].second)
-        modelSpinner.setSelection(models.indexOfFirst { it.second == savedModel }.coerceAtLeast(0))
+        val initialModels = activeModels()
+        modelSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, initialModels.map { it.first })
+        val savedModel = prefs().getString(if (activeProvider()=="openai") "openai_model" else "model", initialModels[0].second)
+        modelSpinner.setSelection(initialModels.indexOfFirst { it.second == savedModel }.coerceAtLeast(0))
+        modelSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val key = if (activeProvider()=="openai") "openai_model" else "model"
+                prefs().edit().putString(key, selectedModel()).apply()
+            }
+        }
         content.addView(modelSpinner, matchWrap())
         val solve = Button(this).apply {
             text = "Pindai & Jawab"
@@ -154,62 +181,89 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 4) }
-        val keyInput = EditText(this).apply {
-            hint = "Masukkan Gemini API key"; inputType = 129
+        val geminiInput = EditText(this).apply {
+            hint = "Gemini API key"; inputType = 129
             setText(prefs().getString("api_key", "") ?: "")
         }
-        box.addView(keyInput, matchWrap())
+        box.addView(TextView(this).apply { text = "Gemini API Key" })
+        box.addView(geminiInput, matchWrap())
+        val openAiInput = EditText(this).apply {
+            hint = "OpenAI API key"; inputType = 129
+            setText(prefs().getString("openai_api_key", "") ?: "")
+        }
+        box.addView(TextView(this).apply { text = "OpenAI API Key" })
+        box.addView(openAiInput, matchWrap())
         val show = CheckBox(this).apply { text = "Tampilkan API key" }
         show.setOnCheckedChangeListener { _, checked ->
-            keyInput.inputType = if (checked) 1 else 129
-            keyInput.setSelection(keyInput.text.length)
+            val type = if (checked) 1 else 129
+            geminiInput.inputType = type; openAiInput.inputType = type
+            geminiInput.setSelection(geminiInput.text.length); openAiInput.setSelection(openAiInput.text.length)
         }
         box.addView(show)
-        AlertDialog.Builder(this).setTitle("Pengaturan Gemini API").setMessage("API key disimpan terenkripsi di perangkat ini.")
+        AlertDialog.Builder(this).setTitle("Pengaturan Multi-AI")
+            .setMessage("Masukkan API key milik Anda. Key disimpan lokal biasa di perangkat ini (tanpa enkripsi).")
             .setView(box)
             .setPositiveButton("Simpan") { _, _ ->
-                val key = keyInput.text.toString().trim()
-                if (key.isNotEmpty()) prefs().edit().putString("api_key", key).apply()
-                prefs().edit().putString("model", models[modelSpinner.selectedItemPosition].second).apply()
-                Toast.makeText(this, "Pengaturan disimpan.", Toast.LENGTH_SHORT).show()
+                prefs().edit()
+                    .putString("api_key", geminiInput.text.toString().trim())
+                    .putString("openai_api_key", openAiInput.text.toString().trim())
+                    .putString(if (activeProvider()=="openai") "openai_model" else "model", selectedModel())
+                    .apply()
+                Toast.makeText(this, "Pengaturan Multi-AI disimpan.", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Tes koneksi") { _, _ ->
-                val key = keyInput.text.toString().trim()
-                if (key.isEmpty()) Toast.makeText(this, "Masukkan API key terlebih dahulu.", Toast.LENGTH_LONG).show()
-                else testConnection(key)
+                val key = if (activeProvider()=="openai") openAiInput.text.toString().trim() else geminiInput.text.toString().trim()
+                if (key.isEmpty()) Toast.makeText(this, "Masukkan API key untuk AI yang dipilih.", Toast.LENGTH_LONG).show()
+                else {
+                    prefs().edit().putString(if (activeProvider()=="openai") "openai_api_key" else "api_key", key).apply()
+                    testConnection(key)
+                }
             }.setNegativeButton("Batal", null).show()
     }
 
     private fun testConnection(key: String) {
-        setStatus("Memeriksa API key dan model...")
+        setStatus("Memeriksa koneksi ${activeProvider()}...")
         executor.execute {
+            var conn: HttpURLConnection? = null
             try {
-                val model = models[modelSpinner.selectedItemPosition].second
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                val provider = activeProvider()
+                val model = selectedModel()
+                val body: JSONObject
+                val url: URL
+                if (provider == "openai") {
+                    url = URL("https://api.openai.com/v1/responses")
+                    body = JSONObject().put("model", model).put("input", "Balas hanya: OK").put("max_output_tokens", 32)
+                } else {
+                    url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                    body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Balas hanya: OK")))))
+                }
+                conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; doOutput = true; connectTimeout = 20000; readTimeout = 30000
                     setRequestProperty("Content-Type", "application/json")
+                    if (provider == "openai") setRequestProperty("Authorization", "Bearer $key")
+                    else setRequestProperty("x-goog-api-key", key)
                 }
-                conn.outputStream.use { it.write("""{"contents":[{"parts":[{"text":"Balas hanya: OK"}]}]}""".toByteArray()) }
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val body = stream.bufferedReader().use { it.readText() }
-                if (code in 200..299) setStatus("Koneksi berhasil. Model dapat digunakan.")
-                else setStatus("Tes gagal ($code): " + extractError(body))
-                conn.disconnect()
+                val raw = stream.bufferedReader().use { it.readText() }
+                if (code in 200..299) setStatus("Koneksi ${if(provider=="openai") "OpenAI" else "Gemini"} berhasil. Model dapat digunakan.")
+                else setStatus("Tes gagal ($code): " + extractError(raw))
             } catch (e: Exception) { setStatus("Tes koneksi gagal: ${e.message}") }
+            finally { conn?.disconnect() }
         }
     }
 
     private fun solveQuestion() {
-        val key = prefs().getString("api_key", null)
-        if (key.isNullOrBlank()) { showSettings(); Toast.makeText(this, "Masukkan API key Gemini.", Toast.LENGTH_LONG).show(); return }
+        val provider = activeProvider()
+        val key = prefs().getString(if (provider=="openai") "openai_api_key" else "api_key", null)
+        if (key.isNullOrBlank()) { showSettings(); Toast.makeText(this, "Masukkan API key ${if(provider=="openai") "OpenAI" else "Gemini"} terlebih dahulu.", Toast.LENGTH_LONG).show(); return }
         val image = imageBytes
         if (image == null) { Toast.makeText(this, "Ambil foto atau pilih gambar soal dahulu.", Toast.LENGTH_LONG).show(); return }
-        val model = models[modelSpinner.selectedItemPosition].second
-        prefs().edit().putString("model", model).apply()
+        val model = selectedModel()
+        prefs().edit().putString(if(provider=="openai") "openai_model" else "model", model).apply()
         val extra = question.text.toString().trim()
-        setStatus("Gemini sedang membaca dan mengerjakan soal...")
+        setStatus("${if(provider=="openai") "OpenAI" else "Gemini"} sedang membaca dan mengerjakan soal...")
         answer.text = "Sedang menganalisis gambar..."
         executor.execute {
             try {
@@ -217,12 +271,27 @@ class MainActivity : AppCompatActivity() {
                 val parts = JSONArray()
                     .put(JSONObject().put("text", prompt))
                     .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))))
-                val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                    .put("generationConfig", JSONObject().put("temperature", 0.2).put("maxOutputTokens", 8192))
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
+                val imageBase64 = android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP)
+                val body: JSONObject
+                val url: URL
+                if (provider == "openai") {
+                    val content = JSONArray()
+                        .put(JSONObject().put("type", "input_text").put("text", prompt))
+                        .put(JSONObject().put("type", "input_image").put("image_url", "data:image/jpeg;base64,$imageBase64"))
+                    body = JSONObject().put("model", model)
+                        .put("input", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+                        .put("max_output_tokens", 8192)
+                    url = URL("https://api.openai.com/v1/responses")
+                } else {
+                    body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                        .put("generationConfig", JSONObject().put("temperature", 0.2).put("maxOutputTokens", 8192))
+                    url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                }
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; doOutput = true; connectTimeout = 30000; readTimeout = 120000
                     setRequestProperty("Content-Type", "application/json")
+                    if (provider == "openai") setRequestProperty("Authorization", "Bearer $key")
+                    else setRequestProperty("x-goog-api-key", key)
                 }
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -230,12 +299,24 @@ class MainActivity : AppCompatActivity() {
                 val raw = stream.bufferedReader().use { it.readText() }
                 if (code !in 200..299) throw Exception("HTTP $code: ${extractError(raw)}")
                 val json = JSONObject(raw)
-                val text = json.optJSONArray("candidates")?.optJSONObject(0)
-                    ?.optJSONObject("content")?.optJSONArray("parts")?.let { parts ->
-                        (0 until parts.length()).mapNotNull { i -> parts.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() } }.joinToString("\n\n")
-                    }?.takeIf { it.isNotBlank() }
-                    ?: "Gemini tidak mengembalikan jawaban teks."
-                runOnUiThread { markdown.setMarkdown(answer, text); status.text = "Selesai. Model: ${models[modelSpinner.selectedItemPosition].first}" }
+                val text = if (provider == "openai") {
+                    json.optString("output_text").takeIf { it.isNotBlank() } ?: run {
+                        val output = json.optJSONArray("output")
+                        (0 until (output?.length() ?: 0)).flatMap { i ->
+                            val content = output?.optJSONObject(i)?.optJSONArray("content")
+                            (0 until (content?.length() ?: 0)).mapNotNull { j ->
+                                content?.optJSONObject(j)?.takeIf { it.optString("type") == "output_text" }?.optString("text")
+                            }
+                        }.filter { it.isNotBlank() }.joinToString("\n\n")
+                    }
+                } else {
+                    json.optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts")?.let { responseParts ->
+                            (0 until responseParts.length()).mapNotNull { i -> responseParts.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() } }.joinToString("\n\n")
+                        } ?: ""
+                }
+                val finalText = text.takeIf { it.isNotBlank() } ?: "AI tidak mengembalikan jawaban teks."
+                runOnUiThread { markdown.setMarkdown(answer, finalText); status.text = "Selesai. AI: ${if(provider=="openai") "OpenAI" else "Gemini"} — $model" }
                 conn.disconnect()
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Terjadi kesalahan"; markdown.setMarkdown(answer, "**Terjadi kesalahan**\n\n${e.message ?: "Permintaan gagal."}") }
