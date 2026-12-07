@@ -33,12 +33,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modelSpinner: Spinner
     private lateinit var imagePreview: ImageView
     private val models = listOf(
-        "Gemini 3.5 Flash" to "gemini-3.5-flash",
+        "Gemini 3.5 Flash (dialihkan Google)" to "gemini-3.5-flash",
         "Gemini 3.5 Flash-Lite" to "gemini-3.5-flash-lite",
         "Gemini 3.6 Flash" to "gemini-3.6-flash",
-        "Gemini 3.7 Flash" to "gemini-3.7-flash",
         "Gemini 3.8 Flash" to "gemini-3.8-flash",
-        "Gemini 3.1 Flash-Lite" to "gemini-3.1-flash-lite"
+        "Gemini 4 Hydrogen" to "gemini-4-hydrogen"
     )
 
     private val gallery = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
