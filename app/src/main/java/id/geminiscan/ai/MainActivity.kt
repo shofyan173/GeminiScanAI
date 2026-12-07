@@ -12,6 +12,8 @@ import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,6 +53,24 @@ class MainActivity : AppCompatActivity() {
 
     // Penyimpanan biasa sesuai permintaan pengguna; tanpa enkripsi.
     private fun prefs() = getSharedPreferences("ai_settings", MODE_PRIVATE)
+    private fun migrateLegacyKeyIfPresent() {
+        try {
+            val master = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            val legacy = EncryptedSharedPreferences.create(
+                this, "secure_settings", master,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+            val oldKey = legacy.getString("api_key", null)
+            val oldModel = legacy.getString("model", null)
+            val edit = prefs().edit()
+            if (prefs().getString("api_key", null).isNullOrBlank() && !oldKey.isNullOrBlank()) edit.putString("api_key", oldKey)
+            if (prefs().getString("model", null).isNullOrBlank() && !oldModel.isNullOrBlank()) edit.putString("model", oldModel)
+            edit.apply()
+        } catch (_: Exception) {
+            // Fresh installs or unavailable legacy encrypted preferences: continue with normal local storage.
+        }
+    }
     private val openAiModels = listOf(
         "GPT-4.1 mini" to "gpt-4.1-mini",
         "GPT-4.1" to "gpt-4.1",
@@ -62,6 +82,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        migrateLegacyKeyIfPresent()
         buildUi()
     }
 
