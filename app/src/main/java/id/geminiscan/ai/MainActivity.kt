@@ -33,7 +33,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var answer: TextView
     private lateinit var markdown: Markwon
     private lateinit var question: EditText
-    private lateinit var modelSpinner: Spinner
     private lateinit var imagePreview: ImageView
     private val models = listOf(
         "Gemini 3.5 Flash (dialihkan Google)" to "gemini-3.5-flash",
@@ -85,25 +84,22 @@ class MainActivity : AppCompatActivity() {
         content.addView(title); content.addView(subtitle)
         val settings = Button(this).apply { text = "Pengaturan API Gemini"; setOnClickListener { showSettings() } }
         content.addView(settings, matchWrap())
+        question = EditText(this).apply {
+            hint = "Ketik pertanyaan di sini… (bisa tanpa foto)"
+            minLines = 3; maxLines = 5; gravity = Gravity.TOP or Gravity.START
+            setPadding(14, 14, 14, 14); textSize = 16f
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        content.addView(question, matchWrap().apply { topMargin = 8; bottomMargin = 10 })
         imagePreview = ImageView(this).apply {
             adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFFEAE5F2.toInt())
+            setBackgroundColor(0xFFEAE5F2.toInt()); visibility = View.GONE
         }
-        content.addView(imagePreview, LinearLayout.LayoutParams(-1, 210).apply { topMargin = 12; bottomMargin = 8 })
+        content.addView(imagePreview, LinearLayout.LayoutParams(-1, 190).apply { bottomMargin = 8 })
         val photoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        photoRow.addView(Button(this).apply { text = "Buka Kamera"; setOnClickListener { openCamera() } }, LinearLayout.LayoutParams(0, -2, 1f))
-        photoRow.addView(Button(this).apply { text = "Galeri"; setOnClickListener { gallery.launch("image/*") } }, LinearLayout.LayoutParams(0, -2, 1f))
+        photoRow.addView(Button(this).apply { text = "Buka Kamera"; setOnClickListener { openCamera() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 6 })
+        photoRow.addView(Button(this).apply { text = "Galeri"; setOnClickListener { gallery.launch("image/*") } }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 6 })
         content.addView(photoRow)
-        question = EditText(this).apply {
-            hint = "Tambahkan pertanyaan (opsional), misalnya: jelaskan langkahnya"
-            minLines = 2; gravity = Gravity.TOP; setPadding(12, 12, 12, 12)
-        }
-        content.addView(question, matchWrap().apply { topMargin = 12 })
-        modelSpinner = Spinner(this)
-        modelSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, models.map { it.first })
-        val savedModel = prefs().getString("model", models[0].second)
-        modelSpinner.setSelection(models.indexOfFirst { it.second == savedModel }.coerceAtLeast(0))
-        content.addView(modelSpinner, matchWrap())
         val solve = Button(this).apply {
             text = "Pindai & Jawab"
             setOnClickListener { solveQuestion() }
@@ -122,13 +118,17 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFFFFFFFF.toInt())
         }
         content.addView(answer, matchWrap())
-        val history = Button(this).apply { text = "Hapus jawaban"; setOnClickListener { answer.text = ""; imageBytes = null; imagePreview.setImageDrawable(null) } }
+        val history = Button(this).apply { text = "Hapus jawaban"; setOnClickListener { answer.text = ""; imageBytes = null; imagePreview.setImageDrawable(null); imagePreview.visibility = View.GONE; question.text.clear(); setStatus("Siap menerima pertanyaan.") } }
         content.addView(history, matchWrap())
         scroll.addView(content); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
+    private fun settingsModelPosition(): Int {
+        val selected = prefs().getString("model", models[0].second)
+        return models.indexOfFirst { it.second == selected }.coerceAtLeast(0)
+    }
     private fun setStatus(message: String) { runOnUiThread { status.text = message } }
 
     private fun openCamera() {
@@ -152,7 +152,8 @@ class MainActivity : AppCompatActivity() {
                 scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
                 imageBytes = out.toByteArray()
                 imagePreview.setImageBitmap(scaled)
-                setStatus("Gambar siap dipindai.")
+                imagePreview.visibility = View.VISIBLE
+                setStatus("Gambar siap dianalisis. Kamu juga bisa menambahkan pertanyaan.")
             }
         } catch (e: Exception) { setStatus("Gagal membaca gambar: ${e.message}") }
     }
@@ -163,7 +164,14 @@ class MainActivity : AppCompatActivity() {
             hint = "Masukkan Gemini API key"; inputType = 129
             setText(prefs().getString("api_key", "") ?: "")
         }
+        box.addView(TextView(this).apply { text = "API KEY GEMINI"; textSize = 12f; setTextColor(0xFF625B71.toInt()) }, matchWrap())
         box.addView(keyInput, matchWrap())
+        box.addView(TextView(this).apply { text = "MODEL / ENGINE AI"; textSize = 12f; setTextColor(0xFF625B71.toInt()); setPadding(0, 16, 0, 4) }, matchWrap())
+        val settingsModel = Spinner(this)
+        settingsModel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, models.map { it.first }).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        val selectedModel = prefs().getString("model", models[0].second)
+        settingsModel.setSelection(models.indexOfFirst { it.second == selectedModel }.coerceAtLeast(0))
+        box.addView(settingsModel, matchWrap())
         val show = CheckBox(this).apply { text = "Tampilkan API key" }
         show.setOnCheckedChangeListener { _, checked ->
             keyInput.inputType = if (checked) 1 else 129
@@ -175,7 +183,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Simpan") { _, _ ->
                 val key = keyInput.text.toString().trim()
                 if (key.isNotEmpty()) prefs().edit().putString("api_key", key).apply()
-                prefs().edit().putString("model", models[modelSpinner.selectedItemPosition].second).apply()
+                prefs().edit().putString("model", models[settingsModel.selectedItemPosition].second).apply()
                 Toast.makeText(this, "Pengaturan disimpan.", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Tes koneksi") { _, _ ->
@@ -189,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         setStatus("Memeriksa API key dan model...")
         executor.execute {
             try {
-                val model = models[modelSpinner.selectedItemPosition].second
+                val model = models[settingsModelPosition()].second
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; doOutput = true; connectTimeout = 20000; readTimeout = 30000
@@ -210,18 +218,20 @@ class MainActivity : AppCompatActivity() {
         val key = prefs().getString("api_key", null)
         if (key.isNullOrBlank()) { showSettings(); Toast.makeText(this, "Masukkan API key Gemini.", Toast.LENGTH_LONG).show(); return }
         val image = imageBytes
-        if (image == null) { Toast.makeText(this, "Ambil foto atau pilih gambar soal dahulu.", Toast.LENGTH_LONG).show(); return }
-        val model = models[modelSpinner.selectedItemPosition].second
-        prefs().edit().putString("model", model).apply()
         val extra = question.text.toString().trim()
+        if (image == null && extra.isBlank()) {
+            Toast.makeText(this, "Ketik pertanyaan atau pilih foto terlebih dahulu.", Toast.LENGTH_LONG).show()
+            question.requestFocus()
+            return
+        }
+        val model = models[settingsModelPosition()].second
         setStatus("Gemini sedang membaca dan mengerjakan soal...")
         answer.text = "Sedang menganalisis gambar..."
         executor.execute {
             try {
-                val prompt = """Kamu adalah tutor pendidikan yang teliti. Baca soal dari gambar, termasuk teks, angka, tabel, dan diagram. Jawab dalam Bahasa Indonesia dengan format Markdown yang rapi dan mudah dibaca. Gunakan judul pendek dengan **tebal**, paragraf singkat, daftar bernomor untuk langkah pengerjaan, dan pisahkan jawaban akhir pada bagian tersendiri. Jangan menulis seluruh jawaban dalam satu paragraf. Hindari tabel kecuali benar-benar diperlukan. Jangan gunakan blok LaTeX atau simbol Markdown yang tidak perlu. Untuk matematika, tulis rumus dalam teks biasa yang jelas, misalnya x = (10 + 2) / 3. Jangan mengulang soal terlalu panjang. Susunan jawaban: **Soal yang terbaca**, **Jawaban**, **Pembahasan langkah demi langkah**, dan **Kesimpulan** bila sesuai. Jika gambar tidak jelas atau informasi soal terpotong, jelaskan bagian yang perlu dikirim ulang dan jangan mengarang. Pertanyaan tambahan pengguna: $extra"""
-                val parts = JSONArray()
-                    .put(JSONObject().put("text", prompt))
-                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))))
+                val prompt = """Kamu adalah tutor pendidikan yang teliti. Jawab pertanyaan pengguna dalam Bahasa Indonesia. Jika ada gambar, baca soal dari gambar, termasuk teks, angka, tabel, dan diagram. Jika tidak ada gambar, jawab langsung berdasarkan teks pertanyaan. Berikan penjelasan yang akurat dan mudah dipahami. Gunakan judul pendek, paragraf singkat, dan daftar bernomor untuk langkah pengerjaan. Pisahkan jawaban akhir. Jangan gunakan tabel lebar; gunakan daftar agar nyaman dibaca di layar ponsel. Untuk matematika, tulis rumus dengan teks biasa yang jelas. Jika informasi kurang, tanyakan dengan jelas dan jangan mengarang. Pertanyaan pengguna: ${extra.ifBlank { "Tolong analisis dan jawab soal pada gambar." }}"""
+                val parts = JSONArray().put(JSONObject().put("text", prompt))
+                if (image != null) parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))))
                 val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                     .put("generationConfig", JSONObject().put("temperature", 0.2).put("maxOutputTokens", 8192))
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
@@ -240,7 +250,7 @@ class MainActivity : AppCompatActivity() {
                         (0 until parts.length()).mapNotNull { i -> parts.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() } }.joinToString("\n\n")
                     }?.takeIf { it.isNotBlank() }
                     ?: "Gemini tidak mengembalikan jawaban teks."
-                runOnUiThread { markdown.setMarkdown(answer, normalizeMarkdownTables(text)); status.text = "Selesai. Model: ${models[modelSpinner.selectedItemPosition].first}" }
+                runOnUiThread { markdown.setMarkdown(answer, normalizeMarkdownTables(text)); status.text = "Selesai. Model: ${models[settingsModelPosition()].first}" }
                 conn.disconnect()
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Terjadi kesalahan"; markdown.setMarkdown(answer, "**Terjadi kesalahan**\n\n${e.message ?: "Permintaan gagal."}") }
