@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
+import android.text.Layout
 import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,6 +115,10 @@ class MainActivity : AppCompatActivity() {
             text = "Jawaban akan muncul di sini."
             textSize = 16f; setTextColor(0xFF25212B.toInt()); setPadding(16, 16, 16, 16)
             setLineSpacing(7f, 1.12f)
+            setHorizontallyScrolling(false)
+            setTextIsSelectable(true)
+            breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
+            hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NORMAL
             setBackgroundColor(0xFFFFFFFF.toInt())
         }
         content.addView(answer, matchWrap())
@@ -235,12 +240,40 @@ class MainActivity : AppCompatActivity() {
                         (0 until parts.length()).mapNotNull { i -> parts.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() } }.joinToString("\n\n")
                     }?.takeIf { it.isNotBlank() }
                     ?: "Gemini tidak mengembalikan jawaban teks."
-                runOnUiThread { markdown.setMarkdown(answer, text); status.text = "Selesai. Model: ${models[modelSpinner.selectedItemPosition].first}" }
+                runOnUiThread { markdown.setMarkdown(answer, normalizeMarkdownTables(text)); status.text = "Selesai. Model: ${models[modelSpinner.selectedItemPosition].first}" }
                 conn.disconnect()
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Terjadi kesalahan"; markdown.setMarkdown(answer, "**Terjadi kesalahan**\n\n${e.message ?: "Permintaan gagal."}") }
             }
         }
+    }
+
+
+    // Ubah tabel Markdown menjadi daftar agar seluruh kolom terbaca pada layar HP.
+    private fun normalizeMarkdownTables(input: String): String {
+        val lines = input.lines()
+        val output = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            if (lines[i].trim().startsWith("|") && i + 1 < lines.size &&
+                lines[i + 1].contains("---")) {
+                val headers = lines[i].trim().trim('|').split('|').map { it.trim() }
+                i += 2
+                while (i < lines.size && lines[i].trim().startsWith("|")) {
+                    val cells = lines[i].trim().trim('|').split('|').map { it.trim() }
+                    output.add("**${cells.firstOrNull().orEmpty().ifBlank { "Data" }}**")
+                    for (column in 1 until minOf(headers.size, cells.size)) {
+                        if (cells[column].isNotBlank()) output.add("- **${headers[column]}:** ${cells[column]}")
+                    }
+                    output.add("")
+                    i++
+                }
+            } else {
+                output.add(lines[i])
+                i++
+            }
+        }
+        return output.joinToString("\n")
     }
 
     private fun extractError(body: String): String = try {
