@@ -88,6 +88,9 @@ class MainActivity : AppCompatActivity() {
             hint = "Ketik pertanyaan di sini… (bisa tanpa foto)"
             minLines = 3; maxLines = 5; gravity = Gravity.TOP or Gravity.START
             setPadding(14, 14, 14, 14); textSize = 16f
+            setTextColor(0xFF25212B.toInt())
+            setHintTextColor(0xFF77717F.toInt())
+            highlightColor = 0xFFB9A6E8.toInt()
             setBackgroundColor(0xFFFFFFFF.toInt())
         }
         content.addView(question, matchWrap().apply { topMargin = 8; bottomMargin = 10 })
@@ -162,6 +165,8 @@ class MainActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 4) }
         val keyInput = EditText(this).apply {
             hint = "Masukkan Gemini API key"; inputType = 129
+            setTextColor(0xFF25212B.toInt())
+            setHintTextColor(0xFF77717F.toInt())
             setText(prefs().getString("api_key", "") ?: "")
         }
         box.addView(TextView(this).apply { text = "API KEY GEMINI"; textSize = 12f; setTextColor(0xFF625B71.toInt()) }, matchWrap())
