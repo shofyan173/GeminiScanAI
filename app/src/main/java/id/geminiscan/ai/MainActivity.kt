@@ -361,8 +361,8 @@ class MainActivity : AppCompatActivity() {
             if (remaining.length <= maxChars) {
                 chunks.add(remaining); break
             }
-            var cut = remaining.lastIndexOf("\\n\\n", maxChars)
-            if (cut < maxChars / 2) cut = remaining.lastIndexOf('\\n', maxChars)
+            var cut = remaining.lastIndexOf("\n\n", maxChars)
+            if (cut < maxChars / 2) cut = remaining.lastIndexOf('\n', maxChars)
             if (cut < maxChars / 2) cut = maxChars
             chunks.add(remaining.substring(0, cut).trim())
             remaining = remaining.substring(cut).trim()
