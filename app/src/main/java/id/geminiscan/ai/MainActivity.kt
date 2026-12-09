@@ -206,7 +206,12 @@ class MainActivity : AppCompatActivity() {
                     documentText = imported.text
                     documentName = imported.name
                     runOnUiThread {
-                        documentInfo.text = "Dokumen: ${imported.name} • ${imported.format} • ${imported.pages} halaman/bagian • ${imported.text.length} karakter"
+                        val detail = when (imported.format) {
+                            "PDF" -> "${imported.pages} halaman"
+                            "PPTX" -> "${imported.pages} slide"
+                            else -> "${imported.text.length} karakter"
+                        }
+                        documentInfo.text = "Dokumen: ${imported.name} • ${imported.format} • $detail"
                         setStatus("Dokumen berhasil dibaca. Ketik pertanyaan, atau langsung tekan Pindai & Jawab.")
                     }
                 } catch (e: Exception) {
@@ -344,7 +349,8 @@ class MainActivity : AppCompatActivity() {
                     markdown.setMarkdown(answer, normalizeMarkdownTables(text))
                     status.text = "Selesai. Model: ${models[settingsModelPosition()].first}"
                     if (text.length > 6500) {
-                        Toast.makeText(this, "Jawaban panjang. Gunakan tombol Unduh Jawaban sebagai PDF.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Jawaban panjang. Pilih lokasi untuk menyimpan PDF.", Toast.LENGTH_LONG).show()
+                        exportAnswerPdf()
                     }
                 }
             } catch (e: Exception) {
